@@ -70,6 +70,7 @@ function openList(listId){
   function rowHtml(i){
     const n=esc(i.name);
     return `<li class="it${i.done?' done':''}" data-id="${esc(i.id)}">
+<button class="grip" type="button" aria-label="Move ${n}. Drag, or use the up and down arrow keys" title="Drag to move">⋮⋮</button>
 <input class="tick" type="checkbox" ${i.done?'checked':''} aria-label="Got ${n}">
 <div class="nm">${n}</div>
 <div class="side"><div class="qty"><button type="button" data-d="-1" aria-label="Fewer ${n}">−</button><output>${i.qty||1}</output><button type="button" data-d="1" aria-label="More ${n}">+</button></div>
@@ -77,7 +78,9 @@ ${i.note?'':'<button class="link addnote" type="button">Note</button>'}<button c
 ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note for ${n}">${esc(i.note)}</textarea>`:''}
 </li>`;
   }
+  let dragging=null;
   function render(){
+    if(dragging)return; // don't redraw under the user's finger; drop() redraws
     const list=$('items'),arr=sorted(),focused=document.activeElement;
     const fid=focused?.closest?.('.it')?.dataset.id;
     const sameRows=arr.length===list.children.length&&arr.every((i,k)=>list.children[k].dataset.id===i.id);
@@ -86,7 +89,7 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
       for(const i of arr){const li=list.querySelector(`[data-id="${CSS.escape(i.id)}"]`);li.classList.toggle('done',!!i.done);li.querySelector('.tick').checked=!!i.done;li.querySelector('output').textContent=i.qty||1;const n=li.querySelector('.note');if(n&&n!==focused&&n.value!==(i.note||''))n.value=i.note||''}
     }else{
       list.innerHTML=arr.map(rowHtml).join('');
-      if(fid){const li=list.querySelector(`[data-id="${CSS.escape(fid)}"]`);const sel=focused.classList.contains('tick')?'.tick':focused.dataset?.d?`[data-d="${focused.dataset.d}"]`:focused.classList.contains('note')?'.note':null;if(li&&sel)li.querySelector(sel)?.focus()}
+      if(fid){const li=list.querySelector(`[data-id="${CSS.escape(fid)}"]`);const sel=focused.classList.contains('tick')?'.tick':focused.classList.contains('grip')?'.grip':focused.dataset?.d?`[data-d="${focused.dataset.d}"]`:focused.classList.contains('note')?'.note':null;if(li&&sel)li.querySelector(sel)?.focus()}
     }
     $('noItems').hidden=arr.length>0||!loaded;
     $('clearDone').hidden=!arr.some(i=>i.done);
@@ -128,6 +131,49 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     for(let i=0;i<arr.length;i+=300)save(arr.slice(i,i+300));
     toast([added&&`Added ${added} item${added>1?'s':''}`,bumped.size&&`${bumped.size} already on the list, so the quantity went up`].filter(Boolean).join('. '));
   }
+
+  // ---- reorder: drag the ⋮⋮ handle, or focus it and press up/down ----
+  // Order is kept in each item's ts; a moved item gets a ts between its new neighbours.
+  function placeAt(id,ids){
+    const arr=ids.map(x=>items.get(x)).filter(Boolean),k=ids.indexOf(id),me=items.get(id);
+    if(!me||k<0)return;
+    const prev=arr[k-1],next=arr[k+1];
+    const same=x=>x&&!!x.done===!!me.done; // ticked items always stay at the bottom
+    const a=same(prev)?prev.ts:null,b=same(next)?next.ts:null;
+    let ts=a!=null&&b!=null?(a+b)/2:a!=null?a+1000:b!=null?b-1000:me.ts;
+    if((a!=null&&ts<=a)||(b!=null&&ts>=b)){ // no room left between them: renumber this group
+      const group=arr.filter(same);save(group.map((x,j)=>({...x,ts:Date.now()+j})));return;
+    }
+    if(ts!==me.ts)save([{...me,ts}]);else render();
+  }
+  function rowAt(y,except){
+    return [...$('items').children].find(li=>li!==except&&(r=>y<r.top+r.height/2)(li.getBoundingClientRect()));
+  }
+  $('items').addEventListener('pointerdown',e=>{
+    const g=e.target.closest('.grip');if(!g||e.button>0)return;
+    e.preventDefault();
+    const li=g.closest('.it');dragging={li,id:li.dataset.id,pid:e.pointerId};
+    g.setPointerCapture(e.pointerId);li.classList.add('drag');
+  });
+  $('items').addEventListener('pointermove',e=>{
+    if(!dragging||e.pointerId!==dragging.pid)return;
+    const list=$('items'),before=rowAt(e.clientY,dragging.li);
+    if(before)list.insertBefore(dragging.li,before);else list.appendChild(dragging.li);
+  });
+  const drop=e=>{
+    if(!dragging||e.pointerId!==dragging.pid)return;
+    const {li,id}=dragging;dragging=null;li.classList.remove('drag');
+    placeAt(id,[...$('items').children].map(x=>x.dataset.id));
+  };
+  $('items').addEventListener('pointerup',drop);
+  $('items').addEventListener('pointercancel',drop);
+  $('items').addEventListener('keydown',e=>{
+    const g=e.target.closest('.grip');if(!g||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;
+    e.preventDefault();
+    const ids=sorted().map(x=>x.id),id=g.closest('.it').dataset.id,k=ids.indexOf(id),t=k+(e.key==='ArrowUp'?-1:1);
+    if(t<0||t>=ids.length)return;
+    ids.splice(k,1);ids.splice(t,0,id);placeAt(id,ids);
+  });
 
   $('addForm').addEventListener('submit',e=>{
     e.preventDefault();const p=parseLine($('addName').value);if(p)addMany([p]);$('addName').value='';$('addName').focus();
