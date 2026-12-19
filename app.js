@@ -111,7 +111,9 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     let qty=1,r;
     if((r=s.match(/^(\d{1,3})\s*(?:x|×)?\s+(.+)$/i)))[qty,s]=[+r[1],r[2]];
     else if((r=s.match(/^(.+?)\s*(?:x|×)\s*(\d{1,3})$/i)))[s,qty]=[r[1],+r[2]];
-    return s?{name:s.slice(0,200),qty:Math.max(1,qty)}:null;
+    if(!s)return null;
+    s=s[0].toUpperCase()+s.slice(1); // "bread" -> "Bread"
+    return {name:s.slice(0,200),qty:Math.max(1,qty)};
   }
   function addMany(entries){
     const out=new Map(),byName=new Map([...items.values()].map(i=>[i.name.toLowerCase(),i])),bumped=new Set();
