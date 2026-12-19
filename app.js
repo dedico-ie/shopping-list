@@ -1,200 +1,217 @@
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const safeUrl=u=>typeof u==='string'&&/^https:\/\//i.test(u)?u:'';
-const eur=n=>'€'+(Number(n)||0).toFixed(2);
-const parsePrice=p=>{const m=String(p??'').replace(',','.').match(/\d+(\.\d+)?/);return m?Number(m[0]):null};
-const local={get(){try{return JSON.parse(localStorage.getItem('dunnesList')||'[]')}catch{return[]}},set(a){try{localStorage.setItem('dunnesList',JSON.stringify(a))}catch{}}};
+const rid=(n)=>{const a='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789',b=crypto.getRandomValues(new Uint8Array(n));return [...b].map(x=>a[x%a.length]).join('')};
+const newItemId=()=>'i'+Date.now().toString(36)+rid(5);
+const ls={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 
-// shared = list saved on the server for everyone; otherwise this device only
-let shared=false,items=new Map(),loaded=false,lastRemoved=null,toastT,searchOn=false,ctl=null;
-let inFlight=0,gen=0,lastJson='';
+let toastT,undoFn=null;
+function toast(msg,undo){$('tmsg').textContent=msg;undoFn=undo||null;$('undo').hidden=!undo;$('toast').style.display='flex';clearTimeout(toastT);toastT=setTimeout(()=>$('toast').style.display='none',6000)}
+$('undo').addEventListener('click',()=>{undoFn?.();undoFn=null;$('toast').style.display='none'});
 
-// ---- server ----
 async function api(path,opts={}){
-  const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});
+  const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json'}});
   if(!r.ok){const e=new Error((await r.json().catch(()=>({}))).error||('HTTP '+r.status));e.status=r.status;throw e}
   return r.status===204?null:r.json();
 }
-async function write(fn){
-  gen++;inFlight++;
-  try{await fn();status('Shared list · saved')}
-  catch(e){status('Could not save, will retry when you\u2019re back online')}
-  finally{inFlight--}
+
+// Lists this device knows about: [{id,name,seen}]
+const known={
+  all(){return ls.get('myLists',[])},
+  remember(id,name){const a=known.all().filter(l=>l.id!==id);a.unshift({id,name,seen:Date.now()});ls.set('myLists',a.slice(0,100))},
+  forget(id){ls.set('myLists',known.all().filter(l=>l.id!==id))},
+};
+
+const m=location.pathname.match(/^\/l\/([A-Za-z0-9_-]{12,40})\/?$/);
+if(m)openList(m[1]);else showHome();
+
+// ---------------- home ----------------
+function showHome(){
+  $('home').hidden=false;document.title='Shopping lists';
+  const draw=()=>{
+    const a=known.all();
+    $('noLists').hidden=a.length>0;
+    $('lists').innerHTML=a.map(l=>`<li><a href="/l/${esc(l.id)}">${esc(l.name||'Untitled list')}</a><button class="link" type="button" data-forget="${esc(l.id)}" aria-label="Remove ${esc(l.name)} from this device">Remove</button></li>`).join('');
+  };
+  draw();
+  $('lists').addEventListener('click',e=>{
+    const id=e.target.closest('[data-forget]')?.dataset.forget;if(!id)return;
+    const l=known.all().find(x=>x.id===id);known.forget(id);draw();
+    toast(`Removed “${l?.name||'list'}” from this device`,()=>{known.remember(l.id,l.name);draw()});
+  });
+  $('newForm').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const name=$('newName').value.trim()||'Shopping list',id=rid(16),btn=e.submitter;
+    if(btn)btn.disabled=true;
+    try{await api('/api/lists?id='+id,{method:'PUT',body:JSON.stringify({name})})}
+    catch(err){if(err.status!==503){toast('Couldn\u2019t create the list. Check your connection and try again.');if(btn)btn.disabled=false;return}
+      ls.set('local:'+id,{name,items:[]}); /* no database yet: keep it on this device */}
+    known.remember(id,name);location.href='/l/'+id;
+  });
 }
 
-function sorted(){return [...items.values()].sort((a,b)=>(a.done-b.done)||((a.ts||0)-(b.ts||0)))}
-function stats(){
-  const all=[...items.values()];
-  $('sCount').textContent=all.length;
-  $('sLeft').textContent=all.filter(i=>!i.done).length;
-  $('sTotal').textContent=eur(all.reduce((s,i)=>s+(i.price||0)*(i.qty||1),0));
-}
-const pending=new Set();
-function rowHtml(i){
-  const u=safeUrl(i.url);
-  const price=i.price!=null?`<span>${eur(i.price)} each</span>`:pending.has(i.id)?'<span>Looking up price…</span>':searchOn?'<button class="rm fp" type="button">Find price</button>':'';
-  return `<li class="it${i.done?' done':''}" data-id="${esc(i.id)}">
-<input class="tick" type="checkbox" ${i.done?'checked':''} aria-label="Got ${esc(i.name)}">
-<div><div class="nm">${esc(i.name)}</div><div class="meta">${price}${u?`<a href="${esc(u)}" target="_blank" rel="noopener">View on Dunnes</a>`:''}</div></div>
-<div class="side"><div class="qty"><button type="button" data-d="-1" aria-label="Fewer ${esc(i.name)}">−</button><output>${i.qty||1}</output><button type="button" data-d="1" aria-label="More ${esc(i.name)}">+</button></div><button class="rm" type="button">Remove</button></div>
-<textarea class="note" rows="1" placeholder="Add a note (size, colour, who it's for…)" aria-label="Note for ${esc(i.name)}">${esc(i.note||'')}</textarea>
+// ---------------- one list ----------------
+function openList(listId){
+  let shared=true,name='',items=new Map(),loaded=false,inFlight=0,gen=0,lastJson='';
+  $('back').hidden=false;$('listView').hidden=false;$('stats').hidden=false;
+  $('title').textContent='Loading…';$('sub').textContent='';
+
+  const sorted=()=>[...items.values()].sort((a,b)=>(a.done-b.done)||((a.ts||0)-(b.ts||0)));
+  function setName(n){name=n||'Shopping list';$('title').textContent=name;document.title=name;known.remember(listId,name)}
+  function saveLocal(){if(!shared)ls.set('local:'+listId,{name,items:[...items.values()]})}
+  async function write(fn){
+    gen++;inFlight++;
+    try{await fn();status(shared?'Shared · saved':'Saved on this device only')}
+    catch{status('Not saved yet, check your connection')}
+    finally{inFlight--}
+  }
+  function status(s){$('status').textContent=s}
+
+  function rowHtml(i){
+    const n=esc(i.name);
+    return `<li class="it${i.done?' done':''}" data-id="${esc(i.id)}">
+<input class="tick" type="checkbox" ${i.done?'checked':''} aria-label="Got ${n}">
+<div class="nm">${n}</div>
+<div class="side"><div class="qty"><button type="button" data-d="-1" aria-label="Fewer ${n}">−</button><output>${i.qty||1}</output><button type="button" data-d="1" aria-label="More ${n}">+</button></div>
+${i.note?'':'<button class="link addnote" type="button">Note</button>'}<button class="link rm" type="button" aria-label="Remove ${n}">Remove</button></div>
+${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note for ${n}">${esc(i.note)}</textarea>`:''}
 </li>`;
-}
-function render(){
-  const list=$('list'),arr=sorted();
-  const focused=document.activeElement;
-  const fid=focused?.closest?.('.it')?.dataset.id;
-  const sameRows=arr.length===list.children.length&&arr.every((i,k)=>list.children[k].dataset.id===i.id);
-  if(fid&&focused.classList.contains('note')&&sameRows){
-    // patch rows in place so the note being typed in keeps focus
-    for(const i of arr){const li=list.querySelector(`[data-id="${CSS.escape(i.id)}"]`);if(!li)continue;li.classList.toggle('done',!!i.done);li.querySelector('.tick').checked=!!i.done;li.querySelector('output').textContent=i.qty||1;const n=li.querySelector('.note');if(n!==focused&&n.value!==(i.note||''))n.value=i.note||''}
-  }else{
-    list.innerHTML=arr.map(rowHtml).join('');
-    if(fid){const li=list.querySelector(`[data-id="${CSS.escape(fid)}"]`);const sel=focused.classList.contains('tick')?'.tick':focused.dataset?.d?`[data-d="${focused.dataset.d}"]`:null;if(li&&sel)li.querySelector(sel)?.focus()}
   }
-  $('empty').hidden=arr.length>0||!loaded;
-  stats();
-}
-
-function save(i){
-  items.set(i.id,i);render();
-  if(shared)write(()=>api('/api/items?id='+encodeURIComponent(i.id),{method:'PUT',body:JSON.stringify(i)}));
-  else local.set([...items.values()]);
-}
-function del(id){
-  const i=items.get(id);items.delete(id);render();
-  if(shared)write(()=>api('/api/items?id='+encodeURIComponent(id),{method:'DELETE'}));
-  else local.set([...items.values()]);
-  return i;
-}
-function status(s){$('status').textContent=s}
-function toast(msg,undo=false){$('tmsg').textContent=msg;$('undo').hidden=!undo;$('toast').style.display='flex';clearTimeout(toastT);toastT=setTimeout(()=>$('toast').style.display='none',6000)}
-
-function addItem({name,price,url}){
-  name=String(name||'').trim();if(!name)return;
-  const existing=[...items.values()].find(i=>i.name.toLowerCase()===name.toLowerCase()&&(i.url||'')===(safeUrl(url)||''));
-  if(existing){const q=(existing.qty||1)+1;save({...existing,qty:q});toast(`${name}: quantity now ${q}`);return}
-  const id='i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  const it={id,name,price:parsePrice(price),url:safeUrl(url)||'',qty:1,note:'',done:false,ts:Date.now()};
-  save(it);toast(`Added ${name}`);
-  if(it.price==null&&searchOn)lookupItem(id);
-}
-
-// ---- list events ----
-$('list').addEventListener('click',e=>{
-  const li=e.target.closest('.it');if(!li)return;const i=items.get(li.dataset.id);if(!i)return;
-  const b=e.target.closest('button');
-  if(b?.classList.contains('fp')){lookupItem(i.id);return}
-  if(b?.dataset.d){const q=Math.max(1,(i.qty||1)+Number(b.dataset.d));if(q!==i.qty)save({...i,qty:q})}
-  else if(b?.classList.contains('rm')){lastRemoved=del(i.id);toast(`Removed ${i.name}`,true)}
-});
-$('list').addEventListener('change',e=>{
-  const li=e.target.closest('.it');if(!li)return;const i=items.get(li.dataset.id);if(!i)return;
-  if(e.target.classList.contains('tick'))save({...i,done:e.target.checked});
-});
-const noteTimers={};
-$('list').addEventListener('input',e=>{
-  if(!e.target.classList.contains('note'))return;
-  const id=e.target.closest('.it').dataset.id,val=e.target.value;
-  clearTimeout(noteTimers[id]);
-  noteTimers[id]=setTimeout(()=>{const i=items.get(id);if(i&&i.note!==val)save({...i,note:val})},600);
-});
-$('list').addEventListener('focusout',e=>{
-  if(!e.target.classList?.contains('note'))return;
-  const id=e.target.closest('.it')?.dataset.id,i=items.get(id);
-  clearTimeout(noteTimers[id]);
-  if(i&&i.note!==e.target.value)save({...i,note:e.target.value});
-});
-$('undo').addEventListener('click',()=>{if(lastRemoved){save(lastRemoved);lastRemoved=null}$('toast').style.display='none'});
-
-$('mform').addEventListener('submit',e=>{
-  e.preventDefault();
-  addItem({name:$('mName').value,price:$('mPrice').value,url:$('mUrl').value});
-  $('mform').reset();$('mName').focus();
-});
-
-$('copy').addEventListener('click',async()=>{
-  const txt='Dunnes Christmas list\n'+sorted().map(i=>`${i.done?'[x]':'[ ]'} ${i.qty||1} x ${i.name}${i.price!=null?' ('+eur(i.price)+')':''}${i.note?' — '+i.note:''}${i.url?'\n    '+i.url:''}`).join('\n');
-  try{await navigator.clipboard.writeText(txt);toast('List copied')}catch{status('Copy was blocked by the browser')}
-});
-
-// ---- price lookup (only when Claude search is switched on) ----
-async function lookupItem(id){
-  const i=items.get(id);if(!i||pending.has(id)||!searchOn)return;
-  pending.add(id);render();
-  let f=null;
-  try{const r=await api('/api/search',{method:'POST',body:JSON.stringify({name:i.name,url:i.url})});if(r?.price!=null)f=r}catch{}
-  pending.delete(id);
-  const cur=items.get(id);
-  if(cur&&f&&cur.price==null)save({...cur,price:f.price,url:cur.url||safeUrl(f.url)});
-  else{render();if(!f)toast(`Couldn't find a price for ${i.name}`)}
-}
-
-// ---- search ----
-function googleLink(q){return 'https://www.google.com/search?q='+encodeURIComponent('site:dunnesstores.com OR site:dunnesstoresgrocery.com '+q)}
-function showResults(arr,q){
-  const r=$('results');
-  if(!arr.length){r.innerHTML=`<p class="hint">Nothing found for “${esc(q)}”. <a href="${esc(googleLink(q))}" target="_blank" rel="noopener">Try Dunnes on Google</a> or add it by hand below.</p>`;return}
-  r.innerHTML=arr.map((p,k)=>{const u=safeUrl(p.url);return `<div class="res"><div class="nm">${esc(p.name)}</div>${p.price?`<div class="pr">${esc(p.price)}</div>`:''}<div class="ft">${u?`<a href="${esc(u)}" target="_blank" rel="noopener">View on Dunnes</a>`:'<span></span>'}<button class="pri" type="button" data-k="${k}">Add</button></div></div>`}).join('')+
-  `<p class="hint" style="grid-column:1/-1">Not what you wanted? <a href="${esc(googleLink(q))}" target="_blank" rel="noopener">Search Dunnes on Google</a>.</p>`;
-  r.onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;addItem(arr[b.dataset.k]);b.textContent='Added';b.disabled=true};
-}
-$('sform').addEventListener('submit',async e=>{
-  e.preventDefault();
-  const q=$('q').value.trim();if(!q)return;
-  if(!searchOn){
-    window.open(googleLink(q),'_blank','noopener');
-    $('results').innerHTML=`<p class="hint">Opened Dunnes results for “${esc(q)}” on Google in a new tab. <a href="${esc(googleLink(q))}" target="_blank" rel="noopener">Open again</a>. Found it? Add it by hand below.</p>`;
-    $('manual').open=true;return;
+  function render(){
+    const list=$('items'),arr=sorted(),focused=document.activeElement;
+    const fid=focused?.closest?.('.it')?.dataset.id;
+    const sameRows=arr.length===list.children.length&&arr.every((i,k)=>list.children[k].dataset.id===i.id);
+    if(fid&&focused.classList.contains('note')&&sameRows){
+      // patch rows in place so the note being typed keeps focus
+      for(const i of arr){const li=list.querySelector(`[data-id="${CSS.escape(i.id)}"]`);li.classList.toggle('done',!!i.done);li.querySelector('.tick').checked=!!i.done;li.querySelector('output').textContent=i.qty||1;const n=li.querySelector('.note');if(n&&n!==focused&&n.value!==(i.note||''))n.value=i.note||''}
+    }else{
+      list.innerHTML=arr.map(rowHtml).join('');
+      if(fid){const li=list.querySelector(`[data-id="${CSS.escape(fid)}"]`);const sel=focused.classList.contains('tick')?'.tick':focused.dataset?.d?`[data-d="${focused.dataset.d}"]`:focused.classList.contains('note')?'.note':null;if(li&&sel)li.querySelector(sel)?.focus()}
+    }
+    $('noItems').hidden=arr.length>0||!loaded;
+    $('clearDone').hidden=!arr.some(i=>i.done);
+    $('sCount').textContent=arr.length;
+    $('sLeft').textContent=arr.filter(i=>!i.done).length;
   }
-  ctl?.abort();ctl=new AbortController();
-  $('sbtn').disabled=true;$('results').innerHTML='<p class="hint">Searching Dunnes… this can take up to a minute.</p>';
-  try{
-    const res=await api('/api/search',{method:'POST',body:JSON.stringify({q}),signal:ctl.signal});
-    showResults(res.products||[],q);
-  }catch(err){
-    if(err?.name==='AbortError')return;
-    const msg=err?.status===429?'Too many searches just now, try again later.':'Search didn\u2019t work this time.';
-    $('results').innerHTML=`<p class="hint">${esc(msg)} <a href="${esc(googleLink(q))}" target="_blank" rel="noopener">Search Dunnes on Google</a> instead.</p>`;
-  }finally{$('sbtn').disabled=false}
-});
 
-// ---- sync: poll the shared list so everyone sees changes ----
-async function pull(){
-  if(!shared||inFlight)return;
-  const g=gen;
-  try{
-    const {items:arr}=await api('/api/items');
-    if(g!==gen||inFlight)return; // a local change happened meanwhile; the next pull picks it up
-    const json=JSON.stringify(arr.slice().sort((a,b)=>a.id<b.id?-1:1));
-    status('Shared list · saved');
-    if(json===lastJson)return;
-    lastJson=json;items=new Map(arr.map(i=>[i.id,i]));render();
-  }catch{status('Offline, changes will show when you\u2019re back')}
-}
-
-// ---- boot ----
-render();
-(async()=>{
-  try{const r=await api('/api/search');searchOn=!!r.enabled}catch{}
-  if(searchOn){$('shint').textContent='Searches dunnesstores.com and the Dunnes grocery site. Prices can be out of date, so check the link.';$('manual').open=false;render()}
-})();
-(async()=>{
-  try{
-    const {items:arr}=await api('/api/items');
-    shared=true;loaded=true;
-    // first time on a device that had a local-only list: move those items to the shared list
-    const mine=local.get().filter(i=>i&&i.id&&!arr.some(x=>x.id===i.id));
-    items=new Map(arr.map(i=>[i.id,i]));
-    for(const i of mine)save(i);
-    if(mine.length)local.set([]);
-    status('Shared list · saved');render();
-    setInterval(()=>{if(document.visibilityState==='visible')pull()},4000);
-    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
-  }catch{
-    loaded=true;items=new Map(local.get().map(i=>[i.id,i]));
-    status('Saved on this device only');render();
+  function save(arr){
+    for(const i of arr)items.set(i.id,i);render();
+    if(shared)write(()=>api('/api/items?list='+listId,{method:'POST',body:JSON.stringify({items:arr})}));else saveLocal();
   }
-})();
+  function remove(ids){
+    const gone=ids.map(id=>items.get(id)).filter(Boolean);
+    for(const id of ids)items.delete(id);render();
+    if(shared)write(()=>api(`/api/items?list=${listId}&ids=${ids.join(',')}`,{method:'DELETE'}));else saveLocal();
+    return gone;
+  }
+
+  // "2 bread", "2x bread", "bread x2", "- milk", "[ ] eggs"
+  function parseLine(line){
+    let s=line.replace(/^\s*(?:[-*•·]|\[[ xX]?\]|\d+[.)](?=\s))\s*/,'').trim();
+    let qty=1,r;
+    if((r=s.match(/^(\d{1,3})\s*(?:x|×)?\s+(.+)$/i)))[qty,s]=[+r[1],r[2]];
+    else if((r=s.match(/^(.+?)\s*(?:x|×)\s*(\d{1,3})$/i)))[s,qty]=[r[1],+r[2]];
+    return s?{name:s.slice(0,200),qty:Math.max(1,qty)}:null;
+  }
+  function addMany(entries){
+    const out=new Map(),byName=new Map([...items.values()].map(i=>[i.name.toLowerCase(),i])),bumped=new Set();
+    let t=Date.now(),added=0;
+    for(const {name,qty} of entries){
+      const k=name.toLowerCase(),ex=out.get(k)||byName.get(k);
+      if(ex){out.set(k,{...ex,qty:Math.min(999,(ex.qty||1)+qty),done:false});if(byName.has(k))bumped.add(k)}
+      else{out.set(k,{id:newItemId(),name,qty,note:'',done:false,ts:t++});added++}
+    }
+    const arr=[...out.values()];
+    if(!arr.length)return;
+    for(let i=0;i<arr.length;i+=300)save(arr.slice(i,i+300));
+    toast([added&&`Added ${added} item${added>1?'s':''}`,bumped.size&&`${bumped.size} already on the list, so the quantity went up`].filter(Boolean).join('. '));
+  }
+
+  $('addForm').addEventListener('submit',e=>{
+    e.preventDefault();const p=parseLine($('addName').value);if(p)addMany([p]);$('addName').value='';$('addName').focus();
+  });
+  $('bulkForm').addEventListener('submit',e=>{
+    e.preventDefault();
+    const entries=$('bulkText').value.split(/\r?\n/).map(parseLine).filter(Boolean);
+    if(!entries.length){$('bulkText').focus();return}
+    addMany(entries);$('bulkText').value='';$('bulk').open=false;
+  });
+
+  $('items').addEventListener('click',e=>{
+    const li=e.target.closest('.it');if(!li)return;const i=items.get(li.dataset.id);if(!i)return;
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.d){const q=Math.min(999,Math.max(1,(i.qty||1)+Number(b.dataset.d)));if(q!==i.qty)save([{...i,qty:q}])}
+    else if(b.classList.contains('rm')){const gone=remove([i.id]);toast(`Removed ${i.name}`,()=>save(gone))}
+    else if(b.classList.contains('addnote')){b.remove();li.insertAdjacentHTML('beforeend',`<textarea class="note" rows="1" placeholder="Note (brand, size, who it's for…)" aria-label="Note for ${esc(i.name)}"></textarea>`);li.querySelector('.note').focus()}
+  });
+  $('items').addEventListener('change',e=>{
+    const li=e.target.closest('.it'),i=li&&items.get(li.dataset.id);
+    if(i&&e.target.classList.contains('tick'))save([{...i,done:e.target.checked}]);
+  });
+  const noteTimers={};
+  $('items').addEventListener('input',e=>{
+    if(!e.target.classList.contains('note'))return;
+    const id=e.target.closest('.it').dataset.id,val=e.target.value;
+    clearTimeout(noteTimers[id]);
+    noteTimers[id]=setTimeout(()=>{const i=items.get(id);if(i&&i.note!==val){i.note=val;save([{...i}])}},600);
+  });
+  $('items').addEventListener('focusout',e=>{
+    if(!e.target.classList?.contains('note'))return;
+    const id=e.target.closest('.it')?.dataset.id,i=items.get(id);
+    clearTimeout(noteTimers[id]);
+    if(i&&i.note!==e.target.value)save([{...i,note:e.target.value}]);else if(i&&!i.note)setTimeout(render);
+  });
+  $('clearDone').addEventListener('click',()=>{
+    const ids=[...items.values()].filter(i=>i.done).map(i=>i.id);if(!ids.length)return;
+    const gone=remove(ids);toast(`Removed ${ids.length} ticked item${ids.length>1?'s':''}`,()=>save(gone));
+  });
+
+  $('share').addEventListener('click',async()=>{
+    if(!shared){toast('Sharing isn\u2019t switched on yet. This list is only on this device.');return}
+    const url=location.origin+'/l/'+listId;
+    if(navigator.share){try{await navigator.share({title:name,text:`Shopping list: ${name}`,url});return}catch(e){if(e.name==='AbortError')return}}
+    try{await navigator.clipboard.writeText(url);toast('Link copied. Anyone with the link can see and edit this list.')}
+    catch{prompt('Copy this link to share the list:',url)}
+  });
+  $('copy').addEventListener('click',async()=>{
+    const txt=name+'\n'+sorted().map(i=>`${i.done?'[x]':'[ ]'} ${(i.qty||1)>1?i.qty+' x ':''}${i.name}${i.note?' ('+i.note+')':''}`).join('\n');
+    try{await navigator.clipboard.writeText(txt);toast('List copied as text')}catch{toast('Copy was blocked by the browser')}
+  });
+  $('rename').addEventListener('click',async()=>{
+    const n=prompt('List name',name);if(n==null||!n.trim()||n.trim()===name)return;
+    setName(n.trim().slice(0,80));
+    if(shared)write(()=>api('/api/lists?id='+listId,{method:'PUT',body:JSON.stringify({name})}));else saveLocal();
+  });
+
+  // keep everyone in step: check for changes every few seconds while the page is open
+  async function pull(first){
+    if(!shared||(inFlight&&!first))return;
+    const g=gen;
+    try{
+      const r=await api('/api/items?list='+listId);
+      if(!first&&(g!==gen||inFlight))return; // a local change happened meanwhile; next pull picks it up
+      if(r.list.name!==name)setName(r.list.name);
+      status('Shared · saved');
+      const json=JSON.stringify(r.items.slice().sort((a,b)=>a.id<b.id?-1:1));
+      if(json===lastJson)return;
+      lastJson=json;items=new Map(r.items.map(i=>[i.id,i]));loaded=true;render();
+    }catch(e){
+      if(first)throw e;
+      if(e.status===404){location.reload();return}
+      status('Offline, changes will show when you\u2019re back');
+    }
+  }
+  (async()=>{
+    try{
+      await pull(true);loaded=true;render();
+      setInterval(()=>{if(document.visibilityState==='visible')pull()},4000);
+      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
+    }catch(e){
+      const local=ls.get('local:'+listId,null);
+      if(e.status===503&&local){shared=false;setName(local.name);items=new Map(local.items.map(i=>[i.id,i]));loaded=true;status('Saved on this device only');render();return}
+      if(e.status===404||e.status===400||e.status===503){$('listView').hidden=true;$('stats').hidden=true;$('missing').hidden=false;$('title').textContent='List not found';known.forget(listId);return}
+      $('title').textContent='Couldn\u2019t load this list';status('Check your connection and reload');
+    }
+  })();
+}
 }

@@ -6,8 +6,8 @@ import { extname, join } from "node:path";
 
 process.env.MEMORY_STORE ??= "1";
 const root = new URL("..", import.meta.url).pathname;
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript" };
-const routes = { "/api/items": "../api/items.js", "/api/search": "../api/search.js" };
+const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css" };
+const routes = { "/api/items": "../api/items.js", "/api/lists": "../api/lists.js" };
 
 http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
@@ -20,8 +20,9 @@ http.createServer(async (req, res) => {
     res.json = (o) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(o)); return res; };
     return handler(req, res);
   }
-  const file = u.pathname === "/" ? "index.html" : u.pathname.slice(1);
-  if (!(file in { "index.html": 1, "app.js": 1 })) { res.statusCode = 404; return res.end("Not found"); }
+  // same rewrite as vercel.json: /l/<id> serves the page
+  const file = u.pathname === "/" || u.pathname.startsWith("/l/") ? "index.html" : u.pathname.slice(1);
+  if (!(file in { "index.html": 1, "app.js": 1, "style.css": 1 })) { res.statusCode = 404; return res.end("Not found"); }
   res.setHeader("Content-Type", types[extname(file)]);
   res.end(await readFile(join(root, file)));
 }).listen(process.env.PORT || 3000, () => console.log("http://localhost:" + (process.env.PORT || 3000)));

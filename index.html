@@ -3,97 +3,79 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dunnes Christmas list</title>
+<title>Shopping lists</title>
+<meta name="description" content="Simple shared shopping lists. Make a list, share the link, tick things off together.">
+<meta name="theme-color" content="#0f3d2e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛒</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1a14);--ink:light-dark(#10201a,#eef4f0);--soft:light-dark(#5b6b63,#a7b8af);--line:light-dark(#dfe7e2,#22362c);--card:light-dark(#f4f8f5,#13261d);--green:#0f3d2e;--red:#c8102e;--gold:#f2c14e}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
-header{background:var(--green);color:#fff;padding:28px 16px 22px}
-.wrap{max-width:1000px;margin:0 auto;padding:0 16px}
-header .wrap{padding:0}
-h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0 0 6px;font-weight:800}
-header p{margin:0;color:#cfe3d8}
-.stats{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:16px}
-.stats b{font-size:26px;display:block;line-height:1.1}
-.stats span{color:#cfe3d8;font-size:14px}
-button,input,textarea{font:inherit;font-size:16px}
-button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
-button.pri{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
-button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-input,textarea{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px;width:100%}
-section{padding:22px 0}
-h2{font-size:22px;margin:0 0 12px}
-.row{display:flex;gap:8px;flex-wrap:wrap}
-.row>input{flex:1 1 220px}
-.hint{color:var(--soft);font-size:14px;margin:8px 0 0}
-a{color:inherit}
-#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px;margin-top:14px}
-.res{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;background:var(--card)}
-.res .nm{font-weight:600;line-height:1.3}
-.res .pr{color:var(--red);font-weight:800}
-.res .ft{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto}
-.res .ft a{font-size:14px;color:var(--soft)}
-details.manual{margin-top:14px}
-details.manual summary{cursor:pointer;color:var(--soft);min-height:32px}
-.mgrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-top:8px}
-.mgrid .full{grid-column:1/-1}
-#list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-.it{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:4px 12px;padding:14px 0;border-bottom:1px solid var(--line);align-items:start}
-.it.done .nm{text-decoration:line-through;color:var(--soft)}
-.tick{width:28px;height:28px;margin:8px;accent-color:var(--green)}
-.nm{font-weight:600;line-height:1.3;overflow-wrap:anywhere}
-.meta{font-size:14px;color:var(--soft);display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px}
-.qty{display:flex;align-items:center;gap:4px}
-.qty button{width:44px;padding:0;font-size:20px;font-weight:600}
-.qty output{min-width:28px;text-align:center;font-weight:800;font-size:18px}
-.note{grid-column:2/-1;min-height:44px;resize:vertical;font-size:16px}
-.side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
-.rm{border:0;background:none;color:var(--soft);font-size:14px;min-height:32px;padding:0 4px;text-decoration:underline}
-.empty{color:var(--soft);padding:24px 0}
-.tools{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
-#status{font-size:14px;color:var(--soft)}
-#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--green);color:#fff;border-radius:12px;padding:8px 8px 8px 16px;display:none;align-items:center;gap:10px;box-shadow:0 6px 24px #0004;z-index:9}
-#toast button{background:#fff;color:var(--green);border:0;font-weight:600}
-@media(max-width:560px){.it{grid-template-columns:40px minmax(0,1fr)}.side{grid-column:2;flex-direction:row;align-items:center;justify-content:space-between}.mgrid{grid-template-columns:minmax(0,1fr)}}
-</style>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header><div class="wrap">
-<h1>Dunnes Christmas list</h1>
-<p>Search Dunnes Stores, add what you need, and everyone with the link sees the same list.</p>
-<div class="stats"><div><b id="sCount">0</b><span>items</span></div><div><b id="sLeft">0</b><span>still to get</span></div><div><b id="sTotal">€0.00</b><span>estimated total</span></div></div>
+  <a id="back" class="back" href="/" hidden>← All lists</a>
+  <h1 id="title">Shopping lists</h1>
+  <p id="sub">Make a list, share the link, and tick things off together.</p>
+  <div class="stats" id="stats" hidden><div><b id="sCount">0</b><span>items</span></div><div><b id="sLeft">0</b><span>still to get</span></div></div>
 </div></header>
 
 <main class="wrap">
-<section>
-<h2>Find something at Dunnes</h2>
-<form id="sform" class="row">
-<input id="q" type="search" placeholder="e.g. Christmas pudding, fairy lights, pyjamas" aria-label="Search Dunnes Stores" autocomplete="off">
-<button class="pri" id="sbtn" type="submit">Search</button>
-</form>
-<p class="hint" id="shint">Search opens Dunnes results on Google in a new tab. Add what you find by hand below.</p>
-<div id="results" aria-live="polite"></div>
-<details class="manual" id="manual" open><summary>Add an item by hand</summary>
-<form id="mform" class="mgrid">
-<input id="mName" placeholder="Item name" aria-label="Item name" required>
-<input id="mPrice" inputmode="decimal" placeholder="Price €" aria-label="Price in euro">
-<input id="mUrl" class="full" type="url" placeholder="Dunnes link (optional)" aria-label="Dunnes link">
-<button class="pri full" type="submit">Add to list</button>
-</form>
-</details>
-</section>
+<!-- Home: all lists on this device -->
+<div id="home" hidden>
+  <section>
+    <h2>Start a new list</h2>
+    <form id="newForm" class="row">
+      <input id="newName" placeholder="e.g. Weekly shop, Christmas dinner" aria-label="New list name" maxlength="80" autocomplete="off">
+      <button class="pri" type="submit">Create list</button>
+    </form>
+  </section>
+  <section>
+    <h2>Your lists</h2>
+    <ul id="lists" class="lists"></ul>
+    <p class="empty" id="noLists" hidden>No lists yet. Create one above, or open a list someone shared with you and it will appear here.</p>
+  </section>
+</div>
 
-<section>
-<div class="tools"><h2 style="margin:0">The list</h2><div class="row"><span id="status">Loading…</span><button id="copy" type="button">Copy list</button></div></div>
-<ul id="list"></ul>
-<p class="empty" id="empty" hidden>Nothing on the list yet. Search above to add something.</p>
-</section>
+<!-- One list -->
+<div id="listView" hidden>
+  <section>
+    <form id="addForm" class="row">
+      <input id="addName" placeholder="Add an item" aria-label="Item to add" maxlength="200" autocomplete="off">
+      <button class="pri" type="submit">Add</button>
+    </form>
+    <details class="bulk" id="bulk"><summary>Add several items at once</summary>
+      <form id="bulkForm">
+        <textarea id="bulkText" rows="6" aria-label="Items to add, one per line" placeholder="One item per line, for example:&#10;Milk&#10;2 loaves of bread&#10;Eggs x12"></textarea>
+        <p class="hint">One item per line. Put a number at the start (2 bread) or end (eggs x12) to set the quantity.</p>
+        <button class="pri" type="submit">Add all</button>
+      </form>
+    </details>
+  </section>
+  <section>
+    <div class="tools">
+      <div class="row">
+        <button id="share" type="button" class="pri-o">Share list</button>
+        <button id="copy" type="button">Copy as text</button>
+        <button id="rename" type="button">Rename</button>
+      </div>
+      <span id="status" role="status"></span>
+    </div>
+    <ul id="items"></ul>
+    <p class="empty" id="noItems" hidden>Nothing on this list yet. Add something above.</p>
+    <p class="clear"><button id="clearDone" type="button" class="link" hidden>Remove ticked items</button></p>
+  </section>
+</div>
+
+<div id="missing" hidden>
+  <section>
+    <h2>List not found</h2>
+    <p>This link doesn't point to a list. It may have been mistyped. <a href="/">Go to your lists</a>.</p>
+  </section>
+</div>
 </main>
-<div id="toast" role="status"><span id="tmsg"></span><button id="undo" type="button">Undo</button></div>
 
-<script src="app.js"></script>
+<div id="toast" role="status"><span id="tmsg"></span><button id="undo" type="button">Undo</button></div>
+<script src="/app.js"></script>
 </body>
 </html>

@@ -1,18 +1,17 @@
-import { store } from "../lib/store.js";
+// GET    /api/items?list=           -> { list: { id, name }, items: [...] }
+// POST   /api/items?list=  { items: [...] }  -> adds or updates items (bulk)
+// DELETE /api/items?list=&ids=a,b   -> removes items
+import { store, isListId, isItemId, str } from "../lib/store.js";
 
-const MAX_ITEMS = 500;
-const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+const MAX_ITEMS = 1000;
+const MAX_PER_REQUEST = 300;
 
-// Only keep the fields the page uses, with sane types and sizes.
-function clean(id, b) {
-  const price = Number(b?.price);
+// Keep only the fields the page uses, with sane types and sizes.
+function clean(b) {
   const qty = Math.round(Number(b?.qty));
-  const url = str(b?.url, 500);
   return {
-    id,
+    id: b.id,
     name: str(b?.name, 200).trim(),
-    price: b?.price == null || !Number.isFinite(price) || price < 0 ? null : Math.round(price * 100) / 100,
-    url: /^https:\/\//i.test(url) ? url : "",
     qty: Number.isFinite(qty) && qty >= 1 ? Math.min(qty, 999) : 1,
     note: str(b?.note, 1000),
     done: !!b?.done,
@@ -23,31 +22,32 @@ function clean(id, b) {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (!store) return res.status(503).json({ error: "storage_not_configured" });
-
-  const id = typeof req.query?.id === "string" ? req.query.id : "";
-  const validId = /^[a-z0-9]{4,40}$/i.test(id);
+  const list = req.query?.list;
+  if (!isListId(list)) return res.status(400).json({ error: "bad_list" });
 
   try {
+    const meta = await store.getMeta(list);
+    if (!meta) return res.status(404).json({ error: "not_found" });
+
     if (req.method === "GET") {
-      return res.status(200).json({ items: await store.all() });
+      return res.status(200).json({ list: meta, items: await store.items(list) });
     }
-    if (req.method === "PUT") {
-      if (!validId) return res.status(400).json({ error: "bad_id" });
-      const item = clean(id, req.body);
-      if (!item.name) return res.status(400).json({ error: "name_required" });
-      const existing = await store.all();
-      if (existing.length >= MAX_ITEMS && !existing.some((i) => i.id === id)) {
-        return res.status(400).json({ error: "list_full" });
-      }
-      await store.put(id, item);
-      return res.status(200).json({ item });
+    if (req.method === "POST") {
+      const raw = Array.isArray(req.body?.items) ? req.body.items : [];
+      if (!raw.length || raw.length > MAX_PER_REQUEST) return res.status(400).json({ error: "bad_items" });
+      const items = raw.filter((i) => isItemId(i?.id)).map(clean).filter((i) => i.name);
+      if (items.length !== raw.length) return res.status(400).json({ error: "bad_items" });
+      if ((await store.countItems(list)) + items.length > MAX_ITEMS) return res.status(400).json({ error: "list_full" });
+      await store.putItems(list, items);
+      return res.status(200).json({ items });
     }
     if (req.method === "DELETE") {
-      if (!validId) return res.status(400).json({ error: "bad_id" });
-      await store.remove(id);
+      const ids = String(req.query?.ids || "").split(",").filter(isItemId).slice(0, MAX_PER_REQUEST);
+      if (!ids.length) return res.status(400).json({ error: "bad_ids" });
+      await store.removeItems(list, ids);
       return res.status(204).end();
     }
-    res.setHeader("Allow", "GET, PUT, DELETE");
+    res.setHeader("Allow", "GET, POST, DELETE");
     return res.status(405).json({ error: "method_not_allowed" });
   } catch (err) {
     console.error("items error", err);
