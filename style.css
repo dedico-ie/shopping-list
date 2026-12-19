@@ -1,5 +1,5 @@
 :root{
-  color-scheme:light dark;
+  color-scheme:light; /* always light, even when the phone is in dark mode */
   --paper:light-dark(#ffffff,#101a16);
   --wash:light-dark(#f1f5f2,#17241e);
   --ink:light-dark(#18261f,#eaf1ec);
