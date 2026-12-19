@@ -64,27 +64,38 @@ function openList(listId){
   function saveLocal(){if(!shared)ls.set('local:'+listId,{name,items:[...items.values()]})}
   async function write(fn){
     gen++;inFlight++;
-    try{await fn();status(shared?'Shared · saved':'Saved on this device only')}
+    try{await fn();status(shared?'Saved for everyone':'Saved on this device only')}
     catch{status('Not saved yet, check your connection')}
     finally{inFlight--}
   }
   function status(s){$('status').textContent=s}
 
-  function rowHtml(i){
-    const n=esc(i.name);
-    if(isHead(i))return `<li class="it hd${addTarget===i.id?' target':''}" data-id="${esc(i.id)}">
-<button class="grip" type="button" aria-label="Move heading ${n}. Drag, or use the up and down arrow keys" title="Drag to move">⋮⋮</button>
-<h3 class="nm">${n}</h3>
-<div class="side"><button class="link addhere" type="button" aria-label="Add items under ${n}">+ Add here</button><button class="link renh" type="button" aria-label="Rename heading ${n}">Rename</button><button class="link rm" type="button" aria-label="Remove heading ${n}">Remove</button></div>
+  // Each group gets one of six aisle colours, in order; items carry their group's colour on a rail.
+  function rowHtml(i,g,left){
+    const n=esc(i.name),c=g==null?'':` style="--g:var(--g${g%6})"`;
+    if(isHead(i))return `<li class="it hd${addTarget===i.id?' target':''}" data-id="${esc(i.id)}"${c}>
+<button class="grip" type="button" aria-label="Move heading ${n}. Drag, or use the up and down arrow keys" title="Drag to move"></button>
+<h3 class="nm"><button class="renh" type="button" aria-label="Rename heading ${n}" title="Rename">${n}</button></h3>
+<span class="left">${left?`${left} to get`:'All got'}</span>
+<button class="addhere" type="button" aria-label="Add items under ${n}">+ Add</button>
+<button class="rm x" type="button" aria-label="Remove heading ${n}" title="Remove heading">×</button>
 </li>`;
-    return `<li class="it${i.done?' done':''}" data-id="${esc(i.id)}">
-<button class="grip" type="button" aria-label="Move ${n}. Drag, or use the up and down arrow keys" title="Drag to move">⋮⋮</button>
+    return `<li class="it${i.done?' done':''}${g==null?'':' grouped'}" data-id="${esc(i.id)}"${c}>
+<button class="grip" type="button" aria-label="Move ${n}. Drag, or use the up and down arrow keys" title="Drag to move"></button>
 <input class="tick" type="checkbox" ${i.done?'checked':''} aria-label="Got ${n}">
-<div class="nm">${n}</div>
-<div class="side"><div class="qty"><button type="button" data-d="-1" aria-label="Fewer ${n}">−</button><output>${i.qty||1}</output><button type="button" data-d="1" aria-label="More ${n}">+</button></div>
-${i.note?'':'<button class="link addnote" type="button">Note</button>'}<button class="link rm" type="button" aria-label="Remove ${n}">Remove</button></div>
+<button class="nm addnote" type="button" aria-label="${n}. Add or edit a note" title="Tap to add a note">${n}</button>
+<div class="qty"><button type="button" data-d="-1" aria-label="Fewer ${n}">−</button><output>${i.qty||1}</output><button type="button" data-d="1" aria-label="More ${n}">+</button></div>
+<button class="rm x" type="button" aria-label="Remove ${n}" title="Remove">×</button>
 ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note for ${n}">${esc(i.note)}</textarea>`:''}
 </li>`;
+  }
+  function listHtml(arr){
+    let g=null,out=[];
+    arr.forEach((i,k)=>{
+      if(isHead(i)){g=g==null?0:g+1;let left=0;for(let j=k+1;j<arr.length&&!isHead(arr[j]);j++)if(!arr[j].done)left++;out.push(rowHtml(i,g,left))}
+      else out.push(rowHtml(i,g));
+    });
+    return out.join('');
   }
   let dragging=null;
   function render(){
@@ -94,9 +105,9 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     const sameRows=arr.length===list.children.length&&arr.every((i,k)=>list.children[k].dataset.id===i.id);
     if(fid&&focused.classList.contains('note')&&sameRows){
       // patch rows in place so the note being typed keeps focus
-      for(const i of arr){const li=list.querySelector(`[data-id="${CSS.escape(i.id)}"]`);if(isHead(i)){li.querySelector('.nm').textContent=i.name;continue}li.classList.toggle('done',!!i.done);li.querySelector('.tick').checked=!!i.done;li.querySelector('output').textContent=i.qty||1;const n=li.querySelector('.note');if(n&&n!==focused&&n.value!==(i.note||''))n.value=i.note||''}
+      for(const i of arr){const li=list.querySelector(`[data-id="${CSS.escape(i.id)}"]`);if(isHead(i))continue;li.classList.toggle('done',!!i.done);li.querySelector('.tick').checked=!!i.done;li.querySelector('output').textContent=i.qty||1;const n=li.querySelector('.note');if(n&&n!==focused&&n.value!==(i.note||''))n.value=i.note||''}
     }else{
-      list.innerHTML=arr.map(rowHtml).join('');
+      list.innerHTML=listHtml(arr);
       if(fid){const li=list.querySelector(`[data-id="${CSS.escape(fid)}"]`);const sel=focused.classList.contains('tick')?'.tick':focused.classList.contains('grip')?'.grip':focused.dataset?.d?`[data-d="${focused.dataset.d}"]`:focused.classList.contains('note')?'.note':null;if(li&&sel)li.querySelector(sel)?.focus()}
     }
     const real=arr.filter(i=>!isHead(i));
@@ -155,7 +166,8 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     if(!arr.length)return;
     for(let i=0;i<arr.length;i+=300)save(arr.slice(i,i+300));
     const where=addTarget&&items.get(addTarget)?` under ${items.get(addTarget).name}`:'';
-    toast([added&&`Added ${added} item${added>1?'s':''}${where}`,heads&&`${heads} heading${heads>1?'s':''}`,bumped.size&&`${bumped.size} already on the list, so the quantity went up`].filter(Boolean).join('. '));
+    const parts=[added&&`${added} item${added>1?'s':''}${where}`,heads&&`${heads} heading${heads>1?'s':''}`].filter(Boolean);
+    toast([parts.length&&'Added '+parts.join(' and '),bumped.size&&`${bumped.size} already on the list, so the quantity went up`].filter(Boolean).join('. '));
   }
   // Ticked items move to the bottom of their own group; unticked ones go back above the ticked ones.
   function tickedTs(me,done){
@@ -244,7 +256,7 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     if(b.classList.contains('renh')){const n=prompt('Heading name',i.name);if(n&&n.trim()&&n.trim()!==i.name)save([{...i,name:n.trim().slice(0,80)}]);return}
     if(b.dataset.d){const q=Math.min(999,Math.max(1,(i.qty||1)+Number(b.dataset.d)));if(q!==i.qty)save([{...i,qty:q}])}
     else if(b.classList.contains('rm')){const gone=remove([i.id]);toast(`Removed ${i.name}`,()=>save(gone))}
-    else if(b.classList.contains('addnote')){b.remove();li.insertAdjacentHTML('beforeend',`<textarea class="note" rows="1" placeholder="Note (brand, size, who it's for…)" aria-label="Note for ${esc(i.name)}"></textarea>`);li.querySelector('.note').focus()}
+    else if(b.classList.contains('addnote')){let t=li.querySelector('.note');if(!t){li.insertAdjacentHTML('beforeend',`<textarea class="note" rows="1" placeholder="Note: brand, size, who it's for" aria-label="Note for ${esc(i.name)}"></textarea>`);t=li.querySelector('.note')}t.focus()}
   });
   $('items').addEventListener('change',e=>{
     const li=e.target.closest('.it'),i=li&&items.get(li.dataset.id);
@@ -293,7 +305,7 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
       const r=await api('/api/items?list='+listId);
       if(!first&&(g!==gen||inFlight))return; // a local change happened meanwhile; next pull picks it up
       if(r.list.name!==name)setName(r.list.name);
-      status('Shared · saved');
+      status('Saved for everyone');
       const json=JSON.stringify(r.items.slice().sort((a,b)=>a.id<b.id?-1:1));
       if(json===lastJson)return;
       lastJson=json;items=new Map(r.items.map(i=>[i.id,i]));loaded=true;render();
