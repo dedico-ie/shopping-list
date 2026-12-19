@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en-IE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dunnes Christmas list</title>
+<meta name="claude:search" content="A shared Christmas shopping list for Dunnes Stores. Search Dunnes products with Claude, add them to the list, change quantities, tick items off and add a note to each one. Deep green and white with a red accent, like a festive shop list or a shared grocery list.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1a14);--ink:light-dark(#10201a,#eef4f0);--soft:light-dark(#5b6b63,#a7b8af);--line:light-dark(#dfe7e2,#22362c);--card:light-dark(#f4f8f5,#13261d);--green:#0f3d2e;--red:#c8102e;--gold:#f2c14e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--green);color:#fff;padding:28px 16px 22px}
+.wrap{max-width:1000px;margin:0 auto;padding:0 16px}
+header .wrap{padding:0}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0 0 6px;font-weight:800}
+header p{margin:0;color:#cfe3d8}
+.stats{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:16px}
+.stats b{font-size:26px;display:block;line-height:1.1}
+.stats span{color:#cfe3d8;font-size:14px}
+button,input,textarea{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
+button.pri{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,textarea{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px;width:100%}
+section{padding:22px 0}
+h2{font-size:22px;margin:0 0 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>input{flex:1 1 220px}
+.hint{color:var(--soft);font-size:14px;margin:8px 0 0}
+a{color:inherit}
+#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px;margin-top:14px}
+.res{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;background:var(--card)}
+.res .nm{font-weight:600;line-height:1.3}
+.res .pr{color:var(--red);font-weight:800}
+.res .ft{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto}
+.res .ft a{font-size:14px;color:var(--soft)}
+details.manual{margin-top:14px}
+details.manual summary{cursor:pointer;color:var(--soft);min-height:32px}
+.mgrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-top:8px}
+.mgrid .full{grid-column:1/-1}
+#list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.it{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:4px 12px;padding:14px 0;border-bottom:1px solid var(--line);align-items:start}
+.it.done .nm{text-decoration:line-through;color:var(--soft)}
+.tick{width:28px;height:28px;margin:8px;accent-color:var(--green)}
+.nm{font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.meta{font-size:14px;color:var(--soft);display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{width:44px;padding:0;font-size:20px;font-weight:600}
+.qty output{min-width:28px;text-align:center;font-weight:800;font-size:18px}
+.note{grid-column:2/-1;min-height:44px;resize:vertical;font-size:16px}
+.side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.rm{border:0;background:none;color:var(--soft);font-size:14px;min-height:32px;padding:0 4px;text-decoration:underline}
+.empty{color:var(--soft);padding:24px 0}
+.tools{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+#status{font-size:14px;color:var(--soft)}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--green);color:#fff;border-radius:12px;padding:8px 8px 8px 16px;display:none;align-items:center;gap:10px;box-shadow:0 6px 24px #0004;z-index:9}
+#toast button{background:#fff;color:var(--green);border:0;font-weight:600}
+@media(max-width:560px){.it{grid-template-columns:40px minmax(0,1fr)}.side{grid-column:2;flex-direction:row;align-items:center;justify-content:space-between}.mgrid{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Dunnes Christmas list</h1>
+<p>Search Dunnes Stores, add what you need, and everyone with the link sees the same list.</p>
+<div class="stats"><div><b id="sCount">0</b><span>items</span></div><div><b id="sLeft">0</b><span>still to get</span></div><div><b id="sTotal">€0.00</b><span>estimated total</span></div></div>
+</div></header>
+
+<main class="wrap">
+<section>
+<h2>Find something at Dunnes</h2>
+<form id="sform" class="row">
+<input id="q" type="search" placeholder="e.g. Christmas pudding, fairy lights, pyjamas" aria-label="Search Dunnes Stores" autocomplete="off">
+<button class="pri" id="sbtn" type="submit">Search</button>
+</form>
+<p class="hint" id="shint">Claude searches dunnesstores.com and the Dunnes grocery site and shows what it finds. Prices can be out of date, so check the link.</p>
+<div id="results" aria-live="polite"></div>
+<details class="manual"><summary>Add an item by hand</summary>
+<form id="mform" class="mgrid">
+<input id="mName" placeholder="Item name" aria-label="Item name" required>
+<input id="mPrice" inputmode="decimal" placeholder="Price €" aria-label="Price in euro">
+<input id="mUrl" class="full" type="url" placeholder="Dunnes link (optional)" aria-label="Dunnes link">
+<button class="pri full" type="submit">Add to list</button>
+</form>
+</details>
+</section>
+
+<section>
+<div class="tools"><h2 style="margin:0">The list</h2><div class="row"><span id="status">Loading…</span><button id="copy" type="button">Copy list</button></div></div>
+<ul id="list"></ul>
+<p class="empty" id="empty" hidden>Nothing on the list yet. Search above to add something.</p>
+</section>
+</main>
+<div id="toast" role="status"><span id="tmsg"></span><button id="undo" type="button">Undo</button></div>
+
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#q,#mName,#mPrice,#mUrl').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>typeof u==='string'&&/^https:\/\//i.test(u)?u:'';
+const eur=n=>'€'+(Number(n)||0).toFixed(2);
+const parsePrice=p=>{const m=String(p??'').replace(',','.').match(/\d+(\.\d+)?/);return m?Number(m[0]):null};
+let db=null,col=null,items=new Map(),loaded=false,lastRemoved=null,toastT;
+const local={get(){try{return JSON.parse(localStorage.getItem('dunnesList')||'[]')}catch{return[]}},set(a){try{localStorage.setItem('dunnesList',JSON.stringify(a))}catch{}}};
+
+function sorted(){return [...items.values()].sort((a,b)=>(a.done-b.done)||((a.ts||0)-(b.ts||0)))}
+function stats(){
+  const all=[...items.values()];
+  $('sCount').textContent=all.length;
+  $('sLeft').textContent=all.filter(i=>!i.done).length;
+  $('sTotal').textContent=eur(all.reduce((s,i)=>s+(i.price||0)*(i.qty||1),0));
+}
+function rowHtml(i){
+  const u=safeUrl(i.url);
+  return `<li class="it${i.done?' done':''}" data-id="${esc(i.id)}">
+<input class="tick" type="checkbox" ${i.done?'checked':''} aria-label="Got ${esc(i.name)}">
+<div><div class="nm">${esc(i.name)}</div><div class="meta">${i.price!=null?`<span>${eur(i.price)} each</span>`:(pending.has(i.id)?'<span>Looking up price…</span>':'<button class="rm fp" type="button">Find price</button>')}${u?`<a href="${esc(u)}" target="_blank" rel="noopener">View on Dunnes</a>`:''}</div></div>
+<div class="side"><div class="qty"><button type="button" data-d="-1" aria-label="Fewer">−</button><output>${i.qty||1}</output><button type="button" data-d="1" aria-label="More">+</button></div><button class="rm" type="button">Remove</button></div>
+<textarea class="note" rows="1" placeholder="Add a note (size, colour, who it's for…)" aria-label="Note for ${esc(i.name)}">${esc(i.note||'')}</textarea>
+</li>`;
+}
+function render(){
+  const list=$('list'),arr=sorted();
+  const focused=document.activeElement;
+  const fid=focused?.closest?.('.it')?.dataset.id;
+  if(fid&&focused.classList.contains('note')){
+    // patch rows in place without touching the note being typed in
+    for(const i of arr){const li=list.querySelector(`[data-id="${CSS.escape(i.id)}"]`);if(!li)continue;li.classList.toggle('done',!!i.done);li.querySelector('.tick').checked=!!i.done;li.querySelector('output').textContent=i.qty||1;const n=li.querySelector('.note');if(n!==focused&&n.value!==(i.note||''))n.value=i.note||''}
+  }else{
+    list.innerHTML=arr.map(rowHtml).join('');
+  }
+  $('empty').hidden=arr.length>0||!loaded;
+  stats();
+}
+
+async function save(i){
+  items.set(i.id,i);render();
+  if(col){try{await col.doc(i.id).set(i)}catch(e){status('Could not save: '+(e.message||e))}}
+  else local.set([...items.values()]);
+}
+async function del(id){
+  const i=items.get(id);items.delete(id);render();
+  if(col){try{await col.doc(id).delete()}catch(e){status('Could not remove: '+(e.message||e))}}
+  else local.set([...items.values()]);
+  return i;
+}
+function status(s){$('status').textContent=s}
+function toast(msg){$('tmsg').textContent=msg;$('toast').style.display='flex';clearTimeout(toastT);toastT=setTimeout(()=>$('toast').style.display='none',6000)}
+
+function addItem({name,price,url}){
+  name=String(name||'').trim();if(!name)return;
+  const existing=[...items.values()].find(i=>i.name.toLowerCase()===name.toLowerCase()&&(i.url||'')===(safeUrl(url)||''));
+  if(existing){save({...existing,qty:(existing.qty||1)+1});toast(`${name}: quantity now ${(existing.qty||1)+1}`);$('undo').hidden=true;return}
+  const id='i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const it={id,name,price:parsePrice(price),url:safeUrl(url)||'',qty:1,note:'',done:false,ts:Date.now()};
+  save(it);
+  $('undo').hidden=true;toast(`Added ${name}`);
+  if(it.price==null)lookupItem(id);
+}
+
+// list events
+$('list').addEventListener('click',e=>{
+  const li=e.target.closest('.it');if(!li)return;const i=items.get(li.dataset.id);if(!i)return;
+  const b=e.target.closest('button');
+  if(b?.classList.contains('fp')){lookupItem(i.id);return}
+  if(b?.dataset.d){const q=Math.max(1,(i.qty||1)+Number(b.dataset.d));if(q!==i.qty)save({...i,qty:q})}
+  else if(b?.classList.contains('rm')){del(i.id).then(r=>{lastRemoved=r;$('undo').hidden=false;toast(`Removed ${r.name}`)})}
+});
+$('list').addEventListener('change',e=>{
+  const li=e.target.closest('.it');if(!li)return;const i=items.get(li.dataset.id);if(!i)return;
+  if(e.target.classList.contains('tick'))save({...i,done:e.target.checked});
+});
+const noteTimers={};
+$('list').addEventListener('input',e=>{
+  if(!e.target.classList.contains('note'))return;
+  const id=e.target.closest('.it').dataset.id,val=e.target.value;
+  clearTimeout(noteTimers[id]);
+  noteTimers[id]=setTimeout(()=>{const i=items.get(id);if(i&&i.note!==val)save({...i,note:val})},600);
+});
+$('list').addEventListener('focusout',e=>{
+  if(!e.target.classList?.contains('note'))return;
+  const id=e.target.closest('.it')?.dataset.id,i=items.get(id);
+  clearTimeout(noteTimers[id]);
+  if(i&&i.note!==e.target.value)save({...i,note:e.target.value});else render();
+});
+$('undo').addEventListener('click',()=>{if(lastRemoved){save(lastRemoved);lastRemoved=null}$('toast').style.display='none'});
+
+$('mform').addEventListener('submit',e=>{
+  e.preventDefault();
+  addItem({name:$('mName').value,price:$('mPrice').value,url:$('mUrl').value});
+  $('mform').reset();
+});
+
+$('copy').addEventListener('click',async()=>{
+  const txt='Dunnes Christmas list\n'+sorted().map(i=>`${i.done?'[x]':'[ ]'} ${i.qty||1} x ${i.name}${i.price!=null?' ('+eur(i.price)+')':''}${i.note?' — '+i.note:''}${i.url?'\n    '+i.url:''}`).join('\n');
+  try{await navigator.clipboard.writeText(txt);$('undo').hidden=true;toast('List copied')}catch{status('Copy was blocked by the browser')}
+});
+
+addEventListener('claude:export',e=>e.detail.setRows('#list',sorted().map(i=>({Item:i.name,Quantity:String(i.qty||1),Price:i.price!=null?eur(i.price):'',Note:i.note||'',Got:i.done?'Yes':'No',Link:i.url||''}))));
+
+// price lookup
+const pending=new Set();
+async function fetchPrice(name,url){
+  if(!sample)return null;
+  const prompt=`Find the current price in euro of this Dunnes Stores Ireland product: "${name}"${url?` (product page: ${url})`:''}.
+Look it up on www.dunnesstores.com or www.dunnesstoresgrocery.com. Return JSON only: {"price": number in euro, or null if you truly cannot find it, "url": the https Dunnes page where you found the price, or ""}.`;
+  try{
+    const r=await sample.json(prompt,{webSearch:searchOn,modelTier:'default'});
+    const n=parsePrice(r?.price);
+    return n==null?null:{price:n,url:safeUrl(r?.url)&&/dunnesstores(grocery)?\.com/i.test(r.url)?r.url:''};
+  }catch{return null}
+}
+const tried=new Set();
+function fillMissing(){if(!sample)return;for(const i of items.values())if(i.price==null&&!tried.has(i.id)){tried.add(i.id);lookupItem(i.id)}}
+async function lookupItem(id){
+  const i=items.get(id);if(!i||pending.has(id)||!sample)return;
+  pending.add(id);render();
+  const f=await fetchPrice(i.name,i.url);
+  pending.delete(id);
+  const cur=items.get(id);
+  if(cur&&f&&cur.price==null)save({...cur,price:f.price,url:cur.url||f.url});
+  else{render();if(!f)toast(`Couldn't find a price for ${i.name}`)}
+}
+
+// search
+let sample=null,searchOn=false,ctl=null;
+function fallbackLink(q){return 'https://www.google.com/search?q='+encodeURIComponent('site:dunnesstores.com '+q)}
+function showResults(arr,q){
+  const r=$('results');
+  if(!arr.length){r.innerHTML=`<p class="hint">Nothing found for “${esc(q)}”. <a href="${esc(fallbackLink(q))}" target="_blank" rel="noopener">Try Dunnes on Google</a> or add it by hand below.</p>`;return}
+  r.innerHTML=arr.map((p,k)=>{const u=safeUrl(p.url);return `<div class="res"><div class="nm">${esc(p.name)}</div>${p.price?`<div class="pr">${esc(p.price)}</div>`:''}<div class="ft">${u?`<a href="${esc(u)}" target="_blank" rel="noopener">View on Dunnes</a>`:'<span></span>'}<button class="pri" type="button" data-k="${k}">Add</button></div></div>`}).join('')+
+  `<p class="hint" style="grid-column:1/-1">Not what you wanted? <a href="${esc(fallbackLink(q))}" target="_blank" rel="noopener">Search Dunnes on Google</a>.</p>`;
+  r.onclick=e=>{const b=e.target.closest('button[data-k]');if(!b)return;const p=arr[b.dataset.k];addItem(p);b.textContent='Added';b.disabled=true};
+}
+$('sform').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const q=$('q').value.trim();if(!q)return;
+  if(!sample){$('results').innerHTML=`<p class="hint">Search inside the page isn't available here. <a href="${esc(fallbackLink(q))}" target="_blank" rel="noopener">Search Dunnes on Google</a> and add items by hand below.</p>`;return}
+  ctl?.abort();ctl=new AbortController();
+  $('sbtn').disabled=true;$('results').innerHTML='<p class="hint">Searching Dunnes… this takes a few seconds.</p>';
+  try{
+    const prompt=`Find products currently sold by Dunnes Stores Ireland that match this shopping search: "${q}".
+Only use the official Dunnes sites: www.dunnesstores.com (clothing, home, Christmas, gifts) and www.dunnesstoresgrocery.com (food and groceries).
+Return JSON only: an array of up to 8 objects {"name": product name as Dunnes lists it, "price": current price in euro like "€12.00", "url": the full https product page URL on a Dunnes site}.
+The price is required: look up each product's current Dunnes price. Leave "price" as "" only if you truly cannot find it.
+Do not invent products, prices or URLs. If nothing matching is found, return [].`;
+    const res=await sample.json(prompt,{webSearch:searchOn,modelTier:'default',signal:ctl.signal});
+    const arr=(Array.isArray(res)?res:Array.isArray(res?.products)?res.products:[]).filter(p=>p&&typeof p.name==='string').slice(0,8).map(p=>({name:p.name,price:typeof p.price==='string'?p.price:(p.price!=null?'€'+p.price:''),url:safeUrl(p.url)&&/dunnesstores(grocery)?\.com/i.test(p.url)?p.url:''}));
+    showResults(arr,q);
+    arr.forEach((p,k)=>{if(p.price)return;const card=$('results').querySelectorAll('.res')[k];const ph=document.createElement('div');ph.className='pr';ph.textContent='Looking up price…';card?.querySelector('.nm').after(ph);
+      fetchPrice(p.name,p.url).then(f=>{if(f){p.price=eur(f.price);if(!p.url)p.url=f.url;ph.textContent=p.price}else ph.textContent='Price not found'})});
+  }catch(err){
+    if(err?.name==='AbortError')return;
+    const msg=err?.code==='rate_limited'?'Too many searches just now, try again in a minute.':err?.code==='not_granted'?'Search needs permission to ask Claude.':'Search didn\u2019t work this time.';
+    $('results').innerHTML=`<p class="hint">${esc(msg)} <a href="${esc(fallbackLink(q))}" target="_blank" rel="noopener">Search Dunnes on Google</a> instead.</p>`;
+  }finally{$('sbtn').disabled=false}
+});
+
+// boot
+render();
+const boot=setTimeout(()=>{if(!loaded){status('Working offline on this device');useLocal()}},10000);
+function useLocal(){loaded=true;items=new Map(local.get().map(i=>[i.id,i]));render()}
+(async()=>{
+  try{
+    const s=await window.claude?.use?.('sample');
+    if(s){sample=s;try{const l=await s.limits();searchOn=!!l?.webSearch}catch{}fillMissing();if(!searchOn)$('shint').textContent='Claude suggests Dunnes products from what it knows. Prices can be out of date, so check the link.'}
+    else $('shint').textContent='Search opens Dunnes results on Google in a new tab. Add what you find by hand below.';
+  }catch{}
+})();
+(async()=>{
+  try{
+    db=await window.claude?.use?.('db');
+    if(!db){clearTimeout(boot);status('Saved on this device only');useLocal();return}
+    col=db.collection('items');
+    col.onSnapshot(snap=>{
+      clearTimeout(boot);
+      if(snap.metadata?.fromCache&&!snap.docs.length&&!loaded)return;
+      loaded=true;
+      items=new Map(snap.docs.map(d=>{const x={...d.data()};x.id=d.id;return [d.id,x]}));
+      status(snap.metadata?.fromCache?'Syncing…':'Shared list · saved');
+      render();
+      if(!snap.metadata?.fromCache)fillMissing();
+    },err=>{clearTimeout(boot);status('Could not load the shared list');});
+  }catch{clearTimeout(boot);useLocal()}
+})();
+}
+</script>
+</body>
+</html>
