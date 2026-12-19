@@ -56,7 +56,10 @@ function openList(listId){
   $('back').hidden=false;$('listView').hidden=false;$('stats').hidden=false;
   $('title').textContent='Loading…';$('sub').textContent='';
 
-  const sorted=()=>[...items.values()].sort((a,b)=>(a.done-b.done)||((a.ts||0)-(b.ts||0)));
+  // Rows are kept in one order (ts). A heading row starts a group; the items under it belong to it.
+  const sorted=()=>[...items.values()].sort((a,b)=>((a.ts||0)-(b.ts||0))||(a.id<b.id?-1:1));
+  const isHead=i=>i?.kind==='heading';
+  let addTarget=null; // heading id that new items go under, or null for the end of the list
   function setName(n){name=n||'Shopping list';$('title').textContent=name;document.title=name;known.remember(listId,name)}
   function saveLocal(){if(!shared)ls.set('local:'+listId,{name,items:[...items.values()]})}
   async function write(fn){
@@ -69,6 +72,11 @@ function openList(listId){
 
   function rowHtml(i){
     const n=esc(i.name);
+    if(isHead(i))return `<li class="it hd${addTarget===i.id?' target':''}" data-id="${esc(i.id)}">
+<button class="grip" type="button" aria-label="Move heading ${n}. Drag, or use the up and down arrow keys" title="Drag to move">⋮⋮</button>
+<h3 class="nm">${n}</h3>
+<div class="side"><button class="link addhere" type="button" aria-label="Add items under ${n}">+ Add here</button><button class="link renh" type="button" aria-label="Rename heading ${n}">Rename</button><button class="link rm" type="button" aria-label="Remove heading ${n}">Remove</button></div>
+</li>`;
     return `<li class="it${i.done?' done':''}" data-id="${esc(i.id)}">
 <button class="grip" type="button" aria-label="Move ${n}. Drag, or use the up and down arrow keys" title="Drag to move">⋮⋮</button>
 <input class="tick" type="checkbox" ${i.done?'checked':''} aria-label="Got ${n}">
@@ -86,15 +94,17 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     const sameRows=arr.length===list.children.length&&arr.every((i,k)=>list.children[k].dataset.id===i.id);
     if(fid&&focused.classList.contains('note')&&sameRows){
       // patch rows in place so the note being typed keeps focus
-      for(const i of arr){const li=list.querySelector(`[data-id="${CSS.escape(i.id)}"]`);li.classList.toggle('done',!!i.done);li.querySelector('.tick').checked=!!i.done;li.querySelector('output').textContent=i.qty||1;const n=li.querySelector('.note');if(n&&n!==focused&&n.value!==(i.note||''))n.value=i.note||''}
+      for(const i of arr){const li=list.querySelector(`[data-id="${CSS.escape(i.id)}"]`);if(isHead(i)){li.querySelector('.nm').textContent=i.name;continue}li.classList.toggle('done',!!i.done);li.querySelector('.tick').checked=!!i.done;li.querySelector('output').textContent=i.qty||1;const n=li.querySelector('.note');if(n&&n!==focused&&n.value!==(i.note||''))n.value=i.note||''}
     }else{
       list.innerHTML=arr.map(rowHtml).join('');
       if(fid){const li=list.querySelector(`[data-id="${CSS.escape(fid)}"]`);const sel=focused.classList.contains('tick')?'.tick':focused.classList.contains('grip')?'.grip':focused.dataset?.d?`[data-d="${focused.dataset.d}"]`:focused.classList.contains('note')?'.note':null;if(li&&sel)li.querySelector(sel)?.focus()}
     }
+    const real=arr.filter(i=>!isHead(i));
     $('noItems').hidden=arr.length>0||!loaded;
-    $('clearDone').hidden=!arr.some(i=>i.done);
-    $('sCount').textContent=arr.length;
-    $('sLeft').textContent=arr.filter(i=>!i.done).length;
+    $('clearDone').hidden=!real.some(i=>i.done);
+    $('sCount').textContent=real.length;
+    $('sLeft').textContent=real.filter(i=>!i.done).length;
+    showTarget();
   }
 
   function save(arr){
@@ -109,7 +119,10 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
   }
 
   // "2 bread", "2x bread", "bread x2", "- milk", "[ ] eggs"
+  // "Dairy:" or "# Dairy" -> a heading
   function parseLine(line){
+    const h=line.trim().match(/^#+\s*(.+)$|^(.+?):$/);
+    if(h){const t=(h[1]||h[2]).trim();if(t)return {heading:true,name:t[0].toUpperCase()+t.slice(1,80)}}
     let s=line.replace(/^\s*(?:[-*•·]|\[[ xX]?\]|\d+[.)](?=\s))\s*/,'').trim();
     let qty=1,r;
     if((r=s.match(/^(\d{1,3})\s*(?:x|×)?\s+(.+)$/i)))[qty,s]=[+r[1],r[2]];
@@ -118,19 +131,59 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     s=s[0].toUpperCase()+s.slice(1); // "bread" -> "Bread"
     return {name:s.slice(0,200),qty:Math.max(1,qty)};
   }
+  // ts range for new rows: after the last row of the target group (or the end), before the next heading
+  function slot(){
+    const arr=sorted();let k=arr.length; // insert index
+    if(addTarget&&items.has(addTarget)){k=arr.findIndex(i=>i.id===addTarget)+1;while(k<arr.length&&!isHead(arr[k])&&!arr[k].done)k++}
+    const lo=k>0?arr[k-1].ts:Date.now(),hi=k<arr.length?arr[k].ts:null;
+    return {lo,hi};
+  }
   function addMany(entries){
-    const out=new Map(),byName=new Map([...items.values()].map(i=>[i.name.toLowerCase(),i])),bumped=new Set();
-    let t=Date.now(),added=0;
-    for(const {name,qty} of entries){
-      const k=name.toLowerCase(),ex=out.get(k)||byName.get(k);
-      if(ex){out.set(k,{...ex,qty:Math.min(999,(ex.qty||1)+qty),done:false});if(byName.has(k))bumped.add(k)}
-      else{out.set(k,{id:newItemId(),name,qty,note:'',done:false,ts:t++});added++}
+    const out=new Map(),bumped=new Set();
+    const byName=new Map([...items.values()].filter(i=>!isHead(i)).map(i=>[i.name.toLowerCase(),i]));
+    let added=0,heads=0;const fresh=[];
+    for(const e of entries){
+      if(e.heading){const h={id:newItemId(),kind:'heading',name:e.name,qty:1,note:'',done:false};fresh.push(h);out.set('#'+h.id,h);heads++;continue}
+      const k=e.name.toLowerCase(),ex=out.get(k)||byName.get(k);
+      if(ex){out.set(k,{...ex,qty:Math.min(999,(ex.qty||1)+e.qty),done:false});if(byName.has(k))bumped.add(k)}
+      else{const it={id:newItemId(),name:e.name,qty:e.qty,note:'',done:false};fresh.push(it);out.set(k,it);added++}
     }
+    // spread the new rows' ts evenly inside the slot, keeping their typed order
+    const {lo,hi}=slot(),n=fresh.length;
+    fresh.forEach((r,j)=>{r.ts=hi==null?Math.max(lo,Date.now()-n)+j+1:lo+(hi-lo)*(j+1)/(n+1)});
     const arr=[...out.values()];
     if(!arr.length)return;
     for(let i=0;i<arr.length;i+=300)save(arr.slice(i,i+300));
-    toast([added&&`Added ${added} item${added>1?'s':''}`,bumped.size&&`${bumped.size} already on the list, so the quantity went up`].filter(Boolean).join('. '));
+    const where=addTarget&&items.get(addTarget)?` under ${items.get(addTarget).name}`:'';
+    toast([added&&`Added ${added} item${added>1?'s':''}${where}`,heads&&`${heads} heading${heads>1?'s':''}`,bumped.size&&`${bumped.size} already on the list, so the quantity went up`].filter(Boolean).join('. '));
   }
+  // Ticked items move to the bottom of their own group; unticked ones go back above the ticked ones.
+  function tickedTs(me,done){
+    const arr=sorted().filter(x=>x.id!==me.id),pos=sorted().findIndex(x=>x.id===me.id);
+    let start=pos-1;while(start>=0&&!isHead(sorted()[start]))start--; // heading index or -1
+    const head=start>=0?sorted()[start]:null;
+    const k0=head?arr.indexOf(head)+1:0;let k1=k0;while(k1<arr.length&&!isHead(arr[k1]))k1++;
+    const group=arr.slice(k0,k1);
+    let k=done?k1:k0+group.filter(x=>!x.done).length; // insert index in arr
+    const lo=k>0?arr[k-1].ts:null,hi=k<arr.length?arr[k].ts:null;
+    if(lo==null&&hi==null)return me.ts;
+    return lo==null?hi-1000:hi==null?lo+1000:(lo+hi)/2;
+  }
+  function showTarget(){
+    const h=addTarget&&items.get(addTarget);
+    if(addTarget&&!h)addTarget=null;
+    $('addName').placeholder=h?`Add to ${h.name}`:'Add an item';
+    $('target').hidden=!h;
+    if(h)$('targetName').textContent=h.name;
+  }
+  function setTarget(id){addTarget=id;render();$('addName').focus()}
+  $('targetClear').addEventListener('click',()=>{addTarget=null;render();$('addName').focus()});
+  $('addName').addEventListener('keydown',e=>{if(e.key==='Escape'&&addTarget){addTarget=null;render()}});
+  $('newHeading').addEventListener('click',()=>{
+    const n=prompt('Heading name, for example Fruit & veg');if(!n||!n.trim())return;
+    addTarget=null;const t=n.trim();addMany([{heading:true,name:t[0].toUpperCase()+t.slice(1,80)}]);
+    const h=sorted().filter(isHead).pop();if(h)setTarget(h.id);
+  });
 
   // ---- reorder: drag the ⋮⋮ handle, or focus it and press up/down ----
   // Order is kept in each item's ts; a moved item gets a ts between its new neighbours.
@@ -138,11 +191,10 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     const arr=ids.map(x=>items.get(x)).filter(Boolean),k=ids.indexOf(id),me=items.get(id);
     if(!me||k<0)return;
     const prev=arr[k-1],next=arr[k+1];
-    const same=x=>x&&!!x.done===!!me.done; // ticked items always stay at the bottom
-    const a=same(prev)?prev.ts:null,b=same(next)?next.ts:null;
+    const a=prev?prev.ts:null,b=next?next.ts:null;
     let ts=a!=null&&b!=null?(a+b)/2:a!=null?a+1000:b!=null?b-1000:me.ts;
     if((a!=null&&ts<=a)||(b!=null&&ts>=b)){ // no room left between them: renumber this group
-      const group=arr.filter(same);save(group.map((x,j)=>({...x,ts:Date.now()+j})));return;
+      const base=Date.now();save(arr.map((x,j)=>({...x,ts:base+j*1000})));return;
     }
     if(ts!==me.ts)save([{...me,ts}]);else render();
   }
@@ -188,13 +240,15 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
   $('items').addEventListener('click',e=>{
     const li=e.target.closest('.it');if(!li)return;const i=items.get(li.dataset.id);if(!i)return;
     const b=e.target.closest('button');if(!b)return;
+    if(b.classList.contains('addhere')){setTarget(i.id);return}
+    if(b.classList.contains('renh')){const n=prompt('Heading name',i.name);if(n&&n.trim()&&n.trim()!==i.name)save([{...i,name:n.trim().slice(0,80)}]);return}
     if(b.dataset.d){const q=Math.min(999,Math.max(1,(i.qty||1)+Number(b.dataset.d)));if(q!==i.qty)save([{...i,qty:q}])}
     else if(b.classList.contains('rm')){const gone=remove([i.id]);toast(`Removed ${i.name}`,()=>save(gone))}
     else if(b.classList.contains('addnote')){b.remove();li.insertAdjacentHTML('beforeend',`<textarea class="note" rows="1" placeholder="Note (brand, size, who it's for…)" aria-label="Note for ${esc(i.name)}"></textarea>`);li.querySelector('.note').focus()}
   });
   $('items').addEventListener('change',e=>{
     const li=e.target.closest('.it'),i=li&&items.get(li.dataset.id);
-    if(i&&e.target.classList.contains('tick'))save([{...i,done:e.target.checked}]);
+    if(i&&e.target.classList.contains('tick'))save([{...i,done:e.target.checked,ts:tickedTs(i,e.target.checked)}]);
   });
   const noteTimers={};
   $('items').addEventListener('input',e=>{
@@ -222,7 +276,7 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
     catch{prompt('Copy this link to share the list:',url)}
   });
   $('copy').addEventListener('click',async()=>{
-    const txt=name+'\n'+sorted().map(i=>`${i.done?'[x]':'[ ]'} ${(i.qty||1)>1?i.qty+' x ':''}${i.name}${i.note?' ('+i.note+')':''}`).join('\n');
+    const txt=name+'\n'+sorted().map(i=>isHead(i)?`\n${i.name}:`:`${i.done?'[x]':'[ ]'} ${(i.qty||1)>1?i.qty+' x ':''}${i.name}${i.note?' ('+i.note+')':''}`).join('\n');
     try{await navigator.clipboard.writeText(txt);toast('List copied as text')}catch{toast('Copy was blocked by the browser')}
   });
   $('rename').addEventListener('click',async()=>{

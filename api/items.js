@@ -11,6 +11,7 @@ function clean(b) {
   const qty = Math.round(Number(b?.qty));
   return {
     id: b.id,
+    ...(b?.kind === "heading" ? { kind: "heading" } : {}),
     name: str(b?.name, 200).trim(),
     qty: Number.isFinite(qty) && qty >= 1 ? Math.min(qty, 999) : 1,
     note: str(b?.note, 1000),

@@ -44,10 +44,11 @@
       <input id="addName" placeholder="Add an item" aria-label="Item to add" maxlength="200" autocomplete="off">
       <button class="pri" type="submit">Add</button>
     </form>
+    <p class="target" id="target" hidden>Adding under <b id="targetName"></b>. <button id="targetClear" type="button" class="link">Add to the end instead</button></p>
     <details class="bulk" id="bulk"><summary>Add several items at once</summary>
       <form id="bulkForm">
-        <textarea id="bulkText" rows="6" aria-label="Items to add, one per line" placeholder="One item per line, for example:&#10;Milk&#10;2 loaves of bread&#10;Eggs x12"></textarea>
-        <p class="hint">One item per line. Put a number at the start (2 bread) or end (eggs x12) to set the quantity.</p>
+        <textarea id="bulkText" rows="6" aria-label="Items to add, one per line" placeholder="One item per line, for example:&#10;Dairy:&#10;Milk&#10;Eggs x12&#10;Bakery:&#10;2 loaves of bread"></textarea>
+        <p class="hint">One item per line. Put a number at the start (2 bread) or end (eggs x12) to set the quantity. End a line with a colon (Dairy:) to make it a heading.</p>
         <button class="pri" type="submit">Add all</button>
       </form>
     </details>
@@ -56,6 +57,7 @@
     <div class="tools">
       <div class="row">
         <button id="share" type="button" class="pri-o">Share list</button>
+        <button id="newHeading" type="button">+ Heading</button>
         <button id="copy" type="button">Copy as text</button>
         <button id="rename" type="button">Rename</button>
       </div>
