@@ -204,7 +204,7 @@ ${i.note?`<textarea class="note" rows="1" placeholder="Note" aria-label="Note fo
   (async()=>{
     try{
       await pull(true);loaded=true;render();
-      setInterval(()=>{if(document.visibilityState==='visible')pull()},4000);
+      setInterval(()=>{if(document.visibilityState==='visible')pull()},6000);
       document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
     }catch(e){
       const local=ls.get('local:'+listId,null);
